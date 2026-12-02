@@ -3545,30 +3545,88 @@ function renderBubbleValue(el){
  const value=(el.textContent||'').trim(),ns='http://www.w3.org/2000/svg';
  if(!value||Array.from(value).some(c=>!kpBubbleGlyphs[c]))return;
  const make=(tag,attrs={},parent)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(parent)parent.append(n);return n};
- const svg=make('svg',{'aria-hidden':'true',focusable:'false',preserveAspectRatio:'xMidYMid meet'});
- const gold='#ffd400',ink='#080808';let x=0;
+ const svg=make('svg',{'aria-hidden':'true',focusable:'false','preserveAspectRatio':'xMidYMid meet','shape-rendering':'geometricPrecision'});
+ const gold='#ffd400',ink='#080808';
+ const numericChars=Array.from(value).filter(c=>c!=='$');
+ if(!numericChars.length)return;
+ const leftPad=56,rightPad=56,topPad=6;
+ let cursor=leftPad;
  const placements=[];
- for(const c of value){
+ numericChars.forEach((c,idx)=>{
   const [advance,body,holes]=kpBubbleGlyphs[c];
-  if(c==='$'){
-   // The actual mockup's currency silhouette, smaller, raised and tilted toward the first digit.
-   placements.push({body,holes,currency:true,transform:`translate(${x+23} 35) rotate(30) scale(.78) translate(${-advance/2} -50)`});
-   x+=50;continue;
-  }
-  placements.push({body,holes,transform:`translate(${x} 0)`});
-  x+=advance+1.5;
+  const isLast=idx===numericChars.length-1;
+  placements.push({char:c,body,holes,advance,transform:`translate(${cursor} ${topPad})`,currency:false});
+  cursor+=isLast?advance:Math.max(advance*0.66,advance-18);
+ });
+ const numericWidth=cursor-leftPad;
+ const firstDigit=placements[0];
+ if(value.includes('$')){
+  const [advance,body,holes]=kpBubbleGlyphs['$'];
+  placements.push({
+   char:'$',body,holes,advance,currency:true,
+   transform:`translate(${leftPad-24} ${topPad+18}) rotate(15 0 0) scale(.72) translate(${-advance/2} 0)`
+  });
  }
- // Paint the common black silhouette first, then the gold faces, so adjoining glyphs
- // share a clean outline instead of having one character's outline cut into another.
- const outline=p=>make('path',{d:p.body,transform:p.transform,fill:ink,stroke:ink,'stroke-width':11,'stroke-linejoin':'round'},svg);
- const face=p=>{make('path',{d:p.body,transform:p.transform,fill:gold},svg);if(p.holes)make('path',{d:p.holes,transform:p.transform,fill:ink},svg);};
- for(const p of placements.filter(p=>p.currency)){outline(p);face(p);}
- for(const p of placements.filter(p=>!p.currency))outline(p);
- for(const p of placements.filter(p=>!p.currency))face(p);
- svg.setAttribute('viewBox',`-12 -12 ${x+23} 124`);
+ const viewW=numericWidth+leftPad+rightPad;
+ const viewH=116;
+ const highlightPaths=(char)=>{
+  if(char==='$')return [
+   'M21 13 Q26 8 33 10',
+   'M15 23 Q20 19 25 19'
+  ];
+  if(char==='1')return [
+   'M23 13 Q30 9 38 11',
+   'M16 24 Q20 21 24 21'
+  ];
+  if(char==='4')return [
+   'M26 13 Q38 7 50 11',
+   'M18 25 Q25 20 33 21'
+  ];
+  if(char==='8' || char==='9' || char==='6' || char==='0')return [
+   'M20 14 Q30 7 42 10',
+   'M14 25 Q20 21 27 21'
+  ];
+  return [
+   'M19 14 Q28 8 38 10',
+   'M13 24 Q18 20 24 20'
+  ];
+ };
+ const renderGlyph=(p)=>{
+  const g=make('g',{transform:p.transform},svg);
+  make('path',{
+   d:p.body,
+   fill:gold,
+   stroke:ink,
+   'stroke-width':11,
+   'stroke-linejoin':'round',
+   'stroke-linecap':'round',
+   'paint-order':'stroke fill markers'
+  },g);
+  if(p.holes)make('path',{
+   d:p.holes,
+   fill:ink,
+   'stroke-linejoin':'round',
+   'stroke-linecap':'round'
+  },g);
+  for(const d of highlightPaths(p.char)){
+   make('path',{
+    d,
+    fill:'none',
+    stroke:'rgba(255,255,255,.92)',
+    'stroke-width':6,
+    'stroke-linecap':'round',
+    'stroke-linejoin':'round'
+   },g);
+  }
+ };
+ // Layer from right to left so the left characters sit on top. Currency goes last.
+ placements.filter(p=>!p.currency).slice().reverse().forEach(renderGlyph);
+ placements.filter(p=>p.currency).forEach(renderGlyph);
+ svg.setAttribute('viewBox',`0 0 ${viewW} ${viewH}`);
  const text=document.createElement('span');text.className='kpValueText';text.textContent=value;
  el.classList.add('kpBubbleValue');el.replaceChildren(text,svg);
 }
+
 function renderMystery(){const inv=mysteryInventory(),raw=mysteryCounts(inv),c={regular:Math.floor(raw.regular/3),shiny:raw.shiny,jackpot:raw.jackpot},total=Object.values(c).reduce((a,b)=>a+b,0);const hud=$('#mysteryHUD');hud.replaceChildren();const pct=n=>total?(100*n/total).toFixed(2)+'%':'0%';const tiers=document.createElement('div');tiers.className='ripTiers';const tierColors=['regular','shiny','king'];let ti=0;for(const t of Object.keys(limits)){const d=document.createElement('div');d.className='ripTier '+tierColors[ti++];const icon=mysteryTierIcon(t);const name=document.createElement('span');name.className='ripTierName';name.textContent=mysteryLabel(t);const odds=document.createElement('strong');odds.textContent=pct(c[t]);const count=document.createElement('small');count.textContent=`${c[t]}/${bundleLimits[t]}`;const boosterCount=document.createElement('small');boosterCount.className='ripTierBoosterCount';boosterCount.textContent=t==='regular'?'3 Boosters':'1 Booster';const range=document.createElement('small');range.className='ripTierRange';range.textContent=({regular:'≤ $20 each',shiny:'> $20 – < $100',jackpot:'≥ $100'})[t];const title=document.createElement('div');title.className='ripTierTitle';title.append(icon,name);const stats=document.createElement('div');stats.className='ripTierStats';stats.append(odds,count);d.append(title,boosterCount,range,stats);tiers.append(d)}hud.append(tiers);const values=document.createElement('div');values.className='ripValues';const priced=inv.filter(p=>mysteryValue(p)!==null),known=priced.reduce((a,p)=>a+p.qty,0),sum=priced.reduce((a,p)=>a+p.qty*mysteryValue(p),0);const avg=document.createElement('div');avg.className='ripAverage';const al=document.createElement('span');al.textContent='AVERAGE BUNDLE VALUE';const av=document.createElement('strong');const assignedValues=mystery.entries.map(bundleValue);const roundedAverage=v=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:0,maximumFractionDigits:0}).format(v);av.textContent=total&&assignedValues.length===total&&assignedValues.every(v=>v!==null)?roundedAverage(assignedValues.reduce((a,b)=>a+b,0)/total):total&&known===Object.values(raw).reduce((a,b)=>a+b,0)&&raw.regular%3===0?roundedAverage(sum/total):'—';renderBubbleValue(av);avg.append(al,av);values.append(avg);const heading=document.createElement('div');heading.className='ripHeading';heading.textContent='CAN YOU LAND A BIG ONE?';values.append(heading);const bars=document.createElement('div');bars.className='ripBars';const bundleValues=mystery.entries.map(bundleValue);let bi=0;for(const [label,test] of [['~$20–$50',v=>v<=50],['>$50–<$100',v=>v>50&&v<100],['$100+',v=>v>=100]]){const n=bundleValues.filter(v=>v!==null&&test(v)).length;const d=document.createElement('div');d.className='ripBarRow b'+bi++;const top=document.createElement('div');const l=document.createElement('span');l.textContent=label.replace('*','');const v=document.createElement('strong');v.textContent=pct(n);top.append(l,v);const qty=document.createElement('small');qty.className='ripRangeQty';qty.textContent=`${n}/${total}`;const track=document.createElement('div');track.className='ripTrack';const fill=document.createElement('i');fill.style.width=(total?100*n/total:0)+'%';track.append(fill);top.append(qty);d.append(top,track);bars.append(d)}if(mystery.entries.length&&mystery.entries.length===total)values.append(bars);else {const hint=document.createElement("small");hint.textContent="Randomize to calculate bundle value odds.";values.append(hint);}if(mystery.entries.length===total&&bundleValues.some(v=>v===null)){const d=document.createElement('small');d.textContent='Unpriced · '+pct(bundleValues.filter(v=>v===null).length);values.append(d)}hud.append(values);$('#mysteryFill').disabled=casting||!Object.keys(limits).some(t=>raw[t]<limits[t]&&allPacks().some(p=>p.tier===t));$('#mysteryStart').disabled=total<=mystery.entries.length||casting;$('#mysteryShuffle').disabled=!mystery.entries.length||casting;$('#mysteryAdd').disabled=mystery.entries.length>=24||casting;renderPackingList()}
 function renderPackingList(){const root=$('#mysteryReveal'),toggle=$('#mysteryToggle'),ready=mystery.entries.length>0;toggle.disabled=!ready;toggle.textContent=packingVisible&&ready?'Hide packing list':'Show packing list';toggle.setAttribute('aria-expanded',String(packingVisible&&ready));root.replaceChildren();root.hidden=!(packingVisible&&ready);if(root.hidden)return;const heading=document.createElement('h3');heading.textContent='Private packing list';root.append(heading);const list=document.createElement('div');list.className='packingGrid bundleGrid';mystery.entries.forEach((e,i)=>{const row=document.createElement('div');row.className='bundleTile '+e.tier;const header=document.createElement('div');header.className='bundleHeader';const num=document.createElement('strong');num.textContent='Karp '+(e.slot+1);const tier=document.createElement('small');tier.textContent=mysteryLabel(e.tier);const price=document.createElement('strong');price.className='bundlePrice';price.textContent=mysteryMoney(bundleValue(e));header.append(num,tier,price);row.append(header);const contents=document.createElement('div');contents.className='bundleContents';for(const id of e.ids){const p=findPack(id);if(!p)continue;const cell=document.createElement('div');cell.className='bundleBooster';const name=document.createElement('span');name.textContent=p.name;cell.append(mysteryImage(p),name);contents.append(cell)}row.append(contents);const actions=document.createElement('div');actions.className='bundleActions';const replace=document.createElement('button');replace.type='button';replace.className='secondaryBtn';replace.textContent='Replace';replace.onclick=()=>editBundle(i);const remove=document.createElement('button');remove.type='button';remove.className='secondaryBtn';remove.textContent='Sold / remove';remove.onclick=()=>{if(!confirm('Remove Karp '+(e.slot+1)+'? Other numbers stay unchanged.'))return;removeBundle(e.slot)};actions.append(replace,remove);row.append(actions);list.append(row)});root.append(list)}
 function editBundle(index){if(casting)return;const old=mystery.entries[index],others=mystery.entries.filter((_,i)=>i!==index),counts={regular:0,shiny:0,jackpot:0};others.forEach(e=>counts[e.tier]++);const options=old?[old.tier]:Object.keys(bundleLimits).filter(t=>counts[t]<bundleLimits[t]);if(!options.length)return;const dialog=document.createElement('dialog');dialog.style.cssText='width:min(94vw,420px);background:#0755a4;color:white;border:2px solid #9de9ff;border-radius:14px;padding:16px';const title=document.createElement('h3');title.textContent=old?'Replace bundle':'Add bundle';dialog.append(title);const tierSelect=document.createElement('select');tierSelect.setAttribute('aria-label','Bundle tier');tierSelect.style.cssText='display:block;width:100%;padding:10px;margin:10px 0';for(const t of options){const opt=document.createElement('option');opt.value=t;opt.textContent=mysteryLabel(t);tierSelect.append(opt)}dialog.append(tierSelect);const fields=document.createElement('div');dialog.append(fields);let selects=[];function drawFields(){const tier=tierSelect.value;fields.replaceChildren();selects=[];const assigned=assignedQty(others);for(let i=0;i<(tier==='regular'?3:1);i++){const sel=document.createElement('select');sel.setAttribute('aria-label','Booster '+(i+1));sel.style.cssText='display:block;width:100%;padding:10px;margin:10px 0';const candidates=allPacks().filter(p=>p.tier===tier);for(const p of candidates){const opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name+' · '+mysteryMoney(mysteryValue(p));sel.append(opt)}if(old)sel.value=old.ids[i];else{const chosen=selects.reduce((q,s)=>(q[s.value]=(q[s.value]||0)+1,q),{});const available=candidates.find(p=>(mystery.qty[p.id]||0)-(assigned[p.id]||0)>(chosen[p.id]||0));if(available)sel.value=available.id;}selects.push(sel);fields.append(sel)}}tierSelect.onchange=drawFields;drawFields();const note=document.createElement('p');note.style.fontSize='12px';note.setAttribute('role','status');dialog.append(note);const save=document.createElement('button');save.textContent='Save bundle';save.onclick=()=>{const tier=tierSelect.value,ids=selects.map(x=>x.value);if(ids.some(id=>!id||findPack(id)?.tier!==tier))return;const slot=old?.slot??Array.from({length:24},(_,i)=>i).find(i=>!mystery.entries.some(e=>e.slot===i));if(slot===undefined)return;const e={tier,ids,slot},nextEntries=others.concat(e),required=assignedQty(nextEntries),qty={...mystery.qty};if(old)for(const id of old.ids)qty[id]=Math.max(0,(qty[id]||0)-1);for(const [id,n] of Object.entries(required))qty[id]=Math.max(qty[id]||0,n);const totals={regular:0,shiny:0,jackpot:0};for(const [id,n] of Object.entries(qty)){const t=findPack(id)?.tier;if(t in totals)totals[t]+=n}if(Object.keys(limits).some(t=>totals[t]>limits[t])){note.textContent='Tier is full. Choose already loaded, unassigned boosters or reduce loose quantities first.';return;}mystery.qty=qty;mystery.entries=nextEntries.sort((a,b)=>a.slot-b.slot);mystery.assembled=true;dialog.close();poolChanged()};const cancel=document.createElement('button');cancel.textContent='Cancel';cancel.onclick=()=>dialog.close();dialog.append(save,cancel);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal()}
